@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>RAHI – Rider Panel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+:root{
+  --green:#0b5f5a;
+  --orange:#f37021;
+  --bg:#f3f4f7;
+  --card:#ffffff;
+}
+body{
+  margin:0;
+  font-family:"Segoe UI",system-ui,sans-serif;
+  background:var(--bg);
+  display:flex;
+  justify-content:center;
+}
+.app{
+  width:100%;
+  max-width:420px;
+  min-height:100vh;
+  background:var(--card);
+  border-radius:28px;
+  padding:20px;
+}
+h1{color:var(--green);margin:0;}
+p{color:var(--orange);font-weight:600;}
+.section{
+  background:#f9fafb;
+  border:2px solid var(--orange);
+  border-radius:20px;
+  padding:15px;
+  margin-bottom:15px;
+}
+.item-row{
+  display:flex;
+  justify-content:space-between;
+  margin-bottom:6px;
+  font-weight:600;
+}
+button{
+  width:100%;
+  padding:14px;
+  border:none;
+  border-radius:16px;
+  font-size:16px;
+  font-weight:800;
+  color:white;
+  margin-bottom:10px;
+  cursor:pointer;
+}
+.accept{background:var(--orange);}
+.reject{background:#dc2626;}
+.arrive{background:var(--green);}
+.pickup{background:var(--green);}
+.deliver{background:var(--green);}
+.hidden{display:none;}
+#infoBox{margin-top:10px;font-weight:700;color:var(--green);}
+#nextOrder{margin-top:10px;font-style:italic;color:var(--orange);}
+.landmark-img{
+  width:100%;
+  max-height:220px;
+  border-radius:14px;
+  object-fit:cover;
+  margin-top:10px;
+  border: 2px solid var(--green);
+}
+#riderStats{
+  position:sticky;
+  top:10px;
+  background:#e0f2f1;
+  padding:10px;
+  border-radius:16px;
+  margin-bottom:15px;
+  border:2px solid var(--green);
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+<h1>RAHI</h1>
+<p>Rider Panel – Fully Independent</p>
+
+<div id="riderStats" class="section">
+  <h4>📊 Rider Dashboard</h4>
+  <div class="item-row"><span>Total Orders:</span> <span id="riderOrders">0</span></div>
+  <div class="item-row"><span>Total Earnings:</span> <span id="riderEarning">PKR 0</span></div>
+</div>
+
+<div id="noOrder" class="section">No active orders</div>
+<div id="nextOrder" class="hidden">Searching for new orders...</div>
+
+<div id="orderBox" class="section hidden">
+
+  <div id="step0" class="section">
+    <div class="item-row"><span>New Order:</span> <span id="custName0"></span></div>
+    <div class="item-row"><span>Status:</span> <span>Waiting for Accept</span></div>
+    <button class="accept" onclick="acceptOrder()">ACCEPT ORDER</button>
+    <button class="reject" onclick="rejectOrder()">REJECT ORDER</button>
+  </div>
+
+  <div id="step1" class="hidden">
+    <div class="item-row"><span>Destination:</span> <span>Main Restaurant</span></div>
+    <button class="arrive" onclick="arriveRestaurant()">ARRIVE TO RESTAURANT</button>
+  </div>
+
+  <div id="step2" class="hidden">
+    <div class="item-row">
+      <span>Food Status:</span>
+      <span id="foodStatus">Waiting for restaurant...</span>
+    </div>
+    <button id="pickupBtn" class="pickup" onclick="pickupOrder()">CONFIRM PICKUP</button>
+  </div>
+
+  <div id="step3" class="hidden">
+    <div id="infoBox">
+      <div><strong>Customer:</strong> <span id="custName3"></span></div>
+      <div><strong>Phone:</strong> <span id="custPhone3"></span></div>
+      <div><strong>Address:</strong> <span id="custAddress3"></span></div>
+      <div><strong>Items:</strong> <span id="custItems3"></span></div>
+      <div><strong>Total Bill:</strong> PKR <span id="custTotal3"></span></div>
+      <div style="margin-top:10px;"><strong>Landmark Photo:</strong></div>
+      <img id="custLandmark3" class="landmark-img" src="" alt="No Image" />
+    </div>
+    <button class="deliver" onclick="deliverOrder()">MARK DELIVERED</button>
+  </div>
+
+</div>
+</div>
+
+<script>
+const EARNING_PER_ORDER = 150;
+let currentOrder=null;
+let notificationPlayed=false;
+let bellSound=new Audio('https://www.soundjay.com/buttons/sounds/button-3.mp3');
+
+/* ===== SAFE LOCAL STORAGE ===== */
+function getOrder(){
+  try{
+    return JSON.parse(localStorage.getItem("rahi_order"));
+  }catch(e){
+    return null;
+  }
+}
+
+function safeSetOrder(order){
+  if(!order) return;
+  order.lastUpdate = Date.now();
+  localStorage.setItem("rahi_order",JSON.stringify(order));
+}
+
+/* ===== LOAD ORDER & SYNC ===== */
+function loadOrder(){
+  const o=getOrder();
+
+  if(!o){
+    orderBox.classList.add("hidden");
+    noOrder.style.display="block";
+    nextOrder.classList.remove("hidden");
+    return;
+  }
+
+  if(o.riderDelivered){
+    orderBox.classList.add("hidden");
+    noOrder.style.display="block";
+    nextOrder.classList.remove("hidden");
+    return;
+  }
+
+  currentOrder=o;
+  orderBox.classList.remove("hidden");
+  noOrder.style.display="none";
+  nextOrder.classList.add("hidden");
+
+  ["step0","step1","step2","step3"].forEach(id=>document.getElementById(id).classList.add("hidden"));
+
+  let step=0;
+  if(o.riderAccepted) step=1;
+  if(o.riderArrived) step=2;
+  if(o.riderPicked) step=3;
+
+  document.getElementById("step"+step).classList.remove("hidden");
+
+  if(step===0) custName0.innerText=o.customer.name;
+
+  if(step===2){
+    if(o.restaurantReady){
+      foodStatus.innerText="🔔 Food is Ready!";
+      foodStatus.style.color="green";
+      if(!notificationPlayed){
+        bellSound.play();
+        notificationPlayed=true;
+      }
+    }else{
+      foodStatus.innerText="Waiting for restaurant...";
+      foodStatus.style.color="black";
+      notificationPlayed=false;
+    }
+  }
+
+  if(step===3){
+    custName3.innerText=o.customer.name;
+    custPhone3.innerText=o.customer.phone;
+    custItems3.innerText=o.items.map(i=>`${i.name} x${i.qty}`).join(", ");
+    custTotal3.innerText=o.total||0;
+    custAddress3.innerText=o.customer.address;
+    custLandmark3.src=o.customer.photo||"";
+  }
+}
+
+/* ===== ACTIONS ===== */
+function acceptOrder(){
+  const o=getOrder();
+  if(!o) return;
+
+  o.riderAccepted=true;
+  safeSetOrder(o);
+  loadOrder();
+}
+
+function rejectOrder(){
+  const o=getOrder();
+  if(!o) return;
+
+  o.riderRejected=true;
+  safeSetOrder(o);
+
+  currentOrder=null;
+  loadOrder();
+}
+
+function arriveRestaurant(){
+  const o=getOrder();
+  if(!o) return;
+
+  o.riderArrived=true;
+  safeSetOrder(o);
+  loadOrder();
+}
+
+function pickupOrder(){
+  const o=getOrder();
+  if(!o) return;
+
+  o.riderPicked=true;
+  safeSetOrder(o);
+  loadOrder();
+}
+
+function deliverOrder(){
+  const o=getOrder();
+  if(!o) return;
+
+  o.riderDelivered=true;
+  o.riderStep=4;
+  safeSetOrder(o);
+
+  let completed=JSON.parse(localStorage.getItem("rider_completed_orders"))||[];
+  completed.push(o);
+  localStorage.setItem("rider_completed_orders",JSON.stringify(completed));
+
+  updateRiderStats();
+  loadOrder();
+}
+
+/* ===== RIDER STATS ===== */
+function updateRiderStats(){
+  const orders=JSON.parse(localStorage.getItem("rider_completed_orders"))||[];
+  riderOrders.innerText=orders.length;
+  riderEarning.innerText="PKR "+(orders.length*EARNING_PER_ORDER);
+}
+
+/* ===== INTERVAL SYNC ===== */
+let syncInterval=null;
+function startSync(){
+  if(syncInterval) return;
+  syncInterval=setInterval(loadOrder,1000);
+}
+
+/* ===== INIT ===== */
+window.onload=()=>{
+  loadOrder();
+  updateRiderStats();
+  startSync();
+};
+</script>
+
+</body>
+</html>

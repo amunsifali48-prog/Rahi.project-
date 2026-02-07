@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>RAHI – Restaurant Panel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+:root{
+  --green:#0b5f5a;
+  --orange:#f37021;
+  --bg:#f3f4f7;
+  --card:#ffffff;
+}
+body{
+  margin:0;
+  font-family:"Segoe UI",system-ui,sans-serif;
+  background:var(--bg);
+  display:flex;
+  justify-content:center;
+}
+.app{
+  width:100%;
+  max-width:420px;
+  min-height:100vh;
+  background:var(--card);
+  border-radius:28px;
+  padding:20px;
+}
+h1{color:var(--green);margin:0;}
+p{color:var(--orange);font-weight:600;}
+.section{
+  background:#f9fafb;
+  border:2px solid var(--orange);
+  border-radius:20px;
+  padding:15px;
+  margin-bottom:15px;
+}
+.item-row{
+  display:flex;
+  justify-content:space-between;
+  margin-bottom:6px;
+  font-weight:600;
+}
+button{
+  width:100%;
+  padding:14px;
+  border:none;
+  border-radius:16px;
+  font-size:16px;
+  font-weight:800;
+  color:white;
+  margin-top:10px;
+  cursor:pointer;
+}
+.accept{background:var(--orange);}
+.ready{background:var(--green);}
+.hidden{display:none;}
+#timerDisplay{margin-top:10px;font-weight:800;}
+#searchOrder{width:100%;padding:10px;margin-top:10px;border-radius:10px;border:1px solid #ccc;}
+</style>
+</head>
+<body>
+<div class="app">
+
+<h1>RAHI</h1>
+<p>Restaurant Panel – Fully Independent</p>
+
+<div id="noOrder" class="section">
+  <h3>Restaurant Dashboard</h3>
+  <p>No active orders at the moment.</p>
+  <input type="text" id="searchOrder" placeholder="Search orders...">
+  <p style="margin-top:10px;color:#666;">Your incoming orders will appear here.</p>
+</div>
+
+<div id="orderBox" class="section hidden">
+
+  <div id="bellBox" class="section">
+    <h4>🔔 New Order!</h4>
+    <button class="accept" onclick="acceptOrder()">Accept</button>
+  </div>
+
+  <div id="orderDetails" class="hidden">
+    <div class="item-row"><span>Order ID:</span> <span id="oid"></span></div>
+    <div class="item-row"><span>Items:</span> <span id="itemsList"></span></div>
+    <div class="item-row"><span>Total:</span> <span id="totalPrice"></span></div>
+    <div class="item-row"><span>Payment:</span> <span id="payment"></span></div>
+
+    <label>Add Prep Time (max 15 min):</label>
+    <select id="prepTime">
+      <option value="">Select</option>
+      <option value="5">+5 min</option>
+      <option value="10">+10 min</option>
+      <option value="15">+15 min</option>
+    </select>
+
+    <button class="ready" onclick="markReady()">READY FOOD</button>
+  </div>
+
+  <div id="riderWait" class="section hidden">
+    <h4>🚴 Order Ready</h4>
+    <p>Waiting for rider pickup…</p>
+  </div>
+
+  <div id="timerDisplay"></div>
+</div>
+</div>
+
+<script>
+
+/* ===== SAFE STORAGE LAYER ===== */
+
+function safeGetOrder(){
+  try{
+    return JSON.parse(localStorage.getItem("rahi_order"));
+  }catch(e){
+    return null;
+  }
+}
+
+function safeSetOrder(order){
+  if(!order) return;
+  order.lastUpdate = Date.now(); // version protection
+  localStorage.setItem("rahi_order",JSON.stringify(order));
+}
+
+/* ===== TIMER STATE ===== */
+
+let prepTimer=null;
+let syncInterval=null;
+
+const BASE_PREP=600;
+const MAX_EXTRA=900;
+
+let prepSeconds=0;
+let extraPrepUsed=0;
+
+/* ===== MAIN LOAD ===== */
+
+function loadOrder(){
+
+    const order=safeGetOrder();
+
+    if(!order){
+        noOrder.style.display="block";
+        orderBox.classList.add("hidden");
+        return;
+    }
+
+    noOrder.style.display="none";
+    orderBox.classList.remove("hidden");
+
+    orderDetails.classList.remove("hidden");
+
+    oid.innerText=order.id || "-";
+    itemsList.innerText=(order.items||[])
+      .map(i=>`${i.name} x${i.qty} (PKR ${i.price})`).join(", ");
+
+    totalPrice.innerText=order.total || 0;
+    payment.innerText=order.payment || "-";
+
+    bellBox.classList.toggle("hidden",order.restaurantAccepted===true);
+    riderWait.classList.toggle("hidden",order.restaurantReady!==true);
+
+    /* ===== TIMER SYNC SAFE ===== */
+
+    if(order.restaurantAccepted){
+
+        if(prepTimer==null){
+            prepSeconds = order.prepSeconds ?? BASE_PREP;
+            extraPrepUsed = order.extraPrepUsed ?? 0;
+            startPrepTimer();
+        }
+
+    }else{
+        stopPrepTimer();
+    }
+}
+
+/* ===== ACTIONS ===== */
+
+function acceptOrder(){
+    const order=safeGetOrder();
+    if(!order) return;
+
+    if(order.restaurantAccepted) return;
+
+    order.restaurantAccepted=true;
+    order.restaurantStep=1;
+
+    safeSetOrder(order);
+    loadOrder();
+}
+
+function markReady(){
+    const order=safeGetOrder();
+    if(!order) return;
+
+    if(order.restaurantReady) return;
+
+    order.restaurantReady=true;
+    order.restaurantStep=2;
+
+    safeSetOrder(order);
+    loadOrder();
+}
+
+/* ===== TIMER ===== */
+
+function startPrepTimer(){
+    if(prepTimer) return;
+
+    updateTimerDisplay();
+
+    prepTimer=setInterval(()=>{
+
+        prepSeconds--;
+
+        const order=safeGetOrder();
+        if(order){
+            order.prepSeconds=prepSeconds;
+            safeSetOrder(order);
+        }
+
+        updateTimerDisplay();
+
+        if(prepSeconds<=0){
+            clearInterval(prepTimer);
+            prepTimer=null;
+        }
+
+    },1000);
+}
+
+function stopPrepTimer(){
+    if(prepTimer){
+        clearInterval(prepTimer);
+        prepTimer=null;
+    }
+}
+
+/* ===== EXTRA TIME ===== */
+
+prepTime.addEventListener("change",()=>{
+
+    const addMin=parseInt(prepTime.value);
+    if(!addMin) return;
+
+    const addSec=addMin*60;
+
+    if(extraPrepUsed+addSec>MAX_EXTRA){
+        alert("Maximum extra time is 15 minutes");
+        prepTime.value="";
+        return;
+    }
+
+    prepSeconds+=addSec;
+    extraPrepUsed+=addSec;
+
+    const order=safeGetOrder();
+    if(order){
+        order.prepSeconds=prepSeconds;
+        order.extraPrepUsed=extraPrepUsed;
+        safeSetOrder(order);
+    }
+
+    updateTimerDisplay();
+    prepTime.value="";
+});
+
+/* ===== TIMER DISPLAY ===== */
+
+function updateTimerDisplay(){
+
+    const abs=Math.abs(prepSeconds);
+    const m=Math.floor(abs/60);
+    const s=abs%60;
+
+    timerDisplay.innerText =
+    prepSeconds>=0
+    ? `⏱ TIME LEFT: ${m}:${s.toString().padStart(2,'0')}`
+    : `⏱ DELAY: ${m}:${s.toString().padStart(2,'0')}`;
+}
+
+/* ===== INTERVAL SAFE ===== */
+
+function startSync(){
+  if(syncInterval) return;
+  syncInterval=setInterval(loadOrder,1000);
+}
+
+/* ===== INIT ===== */
+
+window.onload=()=>{
+  loadOrder();
+  startSync();
+};
+
+</script>
+
+</body>
+</html>

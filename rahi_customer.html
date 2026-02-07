@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>RAHI – Customer Live Tracking</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+:root{
+  --green:#0b5f5a;
+  --orange:#f37021;
+  --bg:#f3f4f7;
+  --card:#ffffff;
+}
+body{
+  margin:0;
+  font-family:"Segoe UI",system-ui,sans-serif;
+  background:var(--bg);
+  display:flex;
+  justify-content:center;
+}
+.app{
+  width:100%;
+  max-width:420px;
+  min-height:100vh;
+  background:var(--card);
+  border-radius:28px;
+  padding:20px;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+}
+h1{color:var(--green);margin:0;}
+p{color:var(--orange);font-weight:600;}
+.section{
+  background:#f9fafb;
+  border:2px solid var(--orange);
+  border-radius:20px;
+  padding:15px;
+  margin-bottom:15px;
+}
+input, select{
+  width:100%;
+  padding:12px;
+  margin-bottom:10px;
+  border-radius:14px;
+  border:1px solid #ccc;
+  box-sizing: border-box;
+}
+button{
+  width:100%;
+  padding:16px;
+  border:none;
+  border-radius:20px;
+  background:var(--green);
+  color:white;
+  font-size:18px;
+  font-weight:800;
+  cursor:pointer;
+}
+.item-row{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:10px;
+  font-weight:600;
+}
+.item-row input{
+  width:60px;
+  margin:0;
+  text-align:center;
+}
+.hidden{display:none;}
+.rider-box{
+  background:#ecfeff;
+  border:2px solid var(--green);
+  border-radius:18px;
+  padding:15px;
+  margin-top:15px;
+}
+#photoPreview{
+  width:100%;
+  height:120px;
+  border-radius:14px;
+  object-fit:cover;
+  margin-bottom:10px;
+  display:none;
+  border:2px dashed var(--orange);
+}
+.icon-btn{
+  display:inline-block;
+  padding:6px 10px;
+  border-radius:50px;
+  color:white;
+  font-weight:700;
+  margin-right:5px;
+  font-size:0.9rem;
+  cursor:pointer;
+}
+.call{background:var(--green);}
+.wa{background:#25d366;}
+.loc{background:var(--orange);}
+hr { border:0; border-top:1px solid #ddd; margin:10px 0;}
+</style>
+</head>
+
+<body>
+<div class="app">
+  <h1>RAHI</h1>
+  <p>Customer Live Tracking</p>
+
+  <div id="orderForm">
+    <div class="section">
+      <input id="cname" placeholder="Customer Name">
+      <input id="cphone" placeholder="Phone (03XXXXXXXXX)">
+      <input id="caddress" placeholder="Delivery Address">
+      <input type="file" accept="image/*" id="landmarkPhoto" onchange="previewPhoto()">
+      <img id="photoPreview">
+    </div>
+
+    <div class="section">
+      <div class="item-row">
+        <span>Chicken Biryani (550)</span>
+        <input type="number" min="0" value="0" onchange="updateItem('Biryani',550,this)">
+      </div>
+      <div class="item-row">
+        <span>Mutton Karahi (1200)</span>
+        <input type="number" min="0" value="0" onchange="updateItem('Karahi',1200,this)">
+      </div>
+      <div class="item-row">
+        <span>Coke 1.5L (150)</span>
+        <input type="number" min="0" value="0" onchange="updateItem('Coke',150,this)">
+      </div>
+    </div>
+
+    <div class="section">
+        <select id="payMethod">
+            <option>Cash on Delivery (COD)</option>
+            <option>JazzCash</option>
+            <option>Easypaisa</option>
+            <option>Credit / Debit Card</option>
+        </select>
+        <div class="item-row"><span>Items Total:</span> <span>PKR <span id="subtotalDisp">0</span></span></div>
+        <div class="item-row"><span>Delivery Fee:</span> <span id="deliveryDisp">PKR 0</span></div>
+        <hr>
+        <div class="item-row" style="color:var(--green); font-size:1.2rem;"><strong>Net Total:</strong> <strong>PKR <span id="totalDisp">0</span></strong></div>
+        <small style="color:#666; display:block; text-align:right;">(Free delivery above PKR 5000)</small>
+    </div>
+
+    <button onclick="confirmOrder()">CONFIRM & ORDER</button>
+  </div>
+
+  <div id="trackingView" class="hidden">
+    <div class="section">
+      <p style="color:var(--green); margin:0;">ORDER STATUS</p>
+      <div id="statusDisplay" style="font-size:1.3rem; font-weight:800; margin-top:5px;">Waiting...</div>
+    </div>
+
+    <div id="riderInfo" class="rider-box hidden">
+      <div class="item-row">
+        <strong id="rname"></strong>
+        <span id="rvehicle" style="font-size:0.8rem; background:var(--green); color:white; padding:2px 8px; border-radius:10px;"></span>
+      </div>
+      <div class="item-row">
+        <span class="icon-btn call">Call</span>
+        <span class="icon-btn wa">WhatsApp</span>
+        <span class="icon-btn loc">Live Location</span>
+      </div>
+      <small style="color:#666;">Track rider live in real-time</small>
+    </div>
+  </div>
+</div>
+
+<script>
+let items=[];
+const DELIVERY_FEE=200;
+const FREE_LIMIT=5000;
+window.billData={subtotal:0,delivery:0,total:0};
+
+function updateItem(name, price, inputEl){
+    const qty=parseInt(inputEl.value)||0;
+    items=items.filter(i=>i.name!==name);
+    if(qty>0) items.push({name,price,qty});
+
+    let subtotal=items.reduce((s,i)=>s+i.price*i.qty,0);
+    let delivery=(subtotal>0 && subtotal<FREE_LIMIT)?DELIVERY_FEE:0;
+    let total=subtotal+delivery;
+
+    subtotalDisp.innerText=subtotal;
+    deliveryDisp.innerText=(subtotal>=FREE_LIMIT)?"FREE":"PKR "+delivery;
+    deliveryDisp.style.color=(subtotal>=FREE_LIMIT)?"green":"black";
+    totalDisp.innerText=total;
+
+    window.billData={subtotal,delivery,total};
+}
+
+function previewPhoto(){
+    const file=landmarkPhoto.files[0];
+    if(file){
+        const reader=new FileReader();
+        reader.onload=e=>{
+            photoPreview.src=e.target.result;
+            photoPreview.style.display="block";
+        };
+        reader.readAsDataURL(file);
+    }
+}
+
+function confirmOrder(){
+    if(items.length===0) return alert("Add items first!");
+    if(!cname.value||!cphone.value) return alert("Fill your details!");
+
+    const order={
+        id:"RAHI-"+Math.floor(1000+Math.random()*9000),
+        customer:{name:cname.value,phone:cphone.value,address:caddress.value,photo:photoPreview.src||null},
+        items:items,
+        subtotal:billData.subtotal,
+        delivery:billData.delivery,
+        total:billData.total,
+        payment:payMethod.value,
+
+        riderStep:0,
+        restaurantStep:0,
+
+        riderAccepted:false,
+        restaurantAccepted:false,
+        restaurantReady:false,
+
+        riderRejected:false,
+        riderDelivered:false,
+
+        rider:null,
+        riderLocation:{lat:0,lng:0}
+    };
+
+    localStorage.setItem("rahi_order",JSON.stringify(order));
+    localStorage.setItem("rahi_active","true");
+    renderUI();
+}
+
+function renderUI(){
+    const isActive=localStorage.getItem("rahi_active")==="true";
+    orderForm.classList.toggle("hidden",isActive);
+    trackingView.classList.toggle("hidden",!isActive);
+}
+
+function sync(){
+    let o=JSON.parse(localStorage.getItem("rahi_order"));
+    const isActive=localStorage.getItem("rahi_active")==="true";
+
+    if(!isActive || !o){
+        orderForm.classList.remove("hidden");
+        trackingView.classList.add("hidden");
+        return;
+    }
+
+    if(o.riderDelivered && o.riderStep!==4){
+        o.riderStep=4;
+        localStorage.setItem("rahi_order",JSON.stringify(o));
+    }
+
+    if(o.riderRejected){
+        statusDisplay.innerText="Rider rejected. Assigning new rider...";
+        return;
+    }
+
+    let msg="Waiting for Rider & Restaurant...";
+
+    if(o.riderAccepted && !o.restaurantAccepted) msg="Rider accepted. Waiting restaurant.";
+    if(!o.riderAccepted && o.restaurantAccepted) msg="Restaurant accepted. Waiting rider.";
+    if(o.riderAccepted && o.restaurantAccepted) msg="Order preparing...";
+    if(o.restaurantReady) msg="Food READY!";
+    if(o.riderStep===3) msg="Rider is on the way!";
+
+    if(o.riderStep===4){
+        msg="Order Delivered! Enjoy your meal.";
+        statusDisplay.innerText=msg;
+        setTimeout(()=>{
+            localStorage.removeItem("rahi_active");
+            localStorage.removeItem("rahi_order");
+            location.reload();
+        },5000);
+        return;
+    }
+
+    statusDisplay.innerText=msg;
+
+    if(o.rider){
+        riderInfo.classList.remove("hidden");
+        rname.innerText=o.rider.name;
+        rvehicle.innerText=o.rider.vehicle;
+        document.querySelector(".loc").onclick=()=>alert(`Rider Location:\nLat: ${o.riderLocation.lat}\nLng: ${o.riderLocation.lng}`);
+    }
+}
+
+setInterval(sync,1000);
+window.onload=renderUI;
+</script>
+</body>
+</html>

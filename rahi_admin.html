@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>RAHI – Admin Panel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+:root{
+  --green:#0b5f5a;
+  --orange:#f37021;
+  --bg:#f3f4f7;
+  --card:#ffffff;
+}
+body{
+  margin:0;
+  font-family:"Segoe UI",system-ui,sans-serif;
+  background:var(--bg);
+  display:flex;
+  justify-content:center;
+}
+.app{
+  width:100%;
+  max-width:1000px;
+  min-height:100vh;
+  background:var(--card);
+  border-radius:28px;
+  padding:20px;
+  box-shadow:0 10px 25px rgba(0,0,0,0.1);
+}
+h1{color:var(--green);margin:0;}
+p{color:var(--orange);font-weight:600;margin-bottom:20px;}
+table{
+  width:100%;
+  border-collapse:collapse;
+  margin-bottom:15px;
+}
+th, td{
+  padding:10px;
+  border:1px solid #ddd;
+  text-align:center;
+}
+th{background:#f9fafb;}
+.actions-container button{
+  margin:2px;
+  padding:5px 10px;
+  border:none;
+  border-radius:6px;
+  cursor:pointer;
+  font-weight:600;
+}
+.actions-container .assign{background:var(--green); color:white;}
+.actions-container .edit{background:var(--orange); color:white;}
+.actions-container .delete{background:red; color:white;}
+.stats{
+  display:flex;
+  justify-content:space-between;
+  margin-bottom:20px;
+}
+.stats div{
+  background:#ecfeff;
+  border:2px solid var(--green);
+  border-radius:12px;
+  padding:10px;
+  font-weight:600;
+}
+select{padding:5px;border-radius:6px;}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>RAHI – Admin Panel</h1>
+  <p>Manage Orders, Assign Riders, Update Status & Track Revenue</p>
+
+  <div class="stats">
+    <div>Total Orders: <span id="totalOrders">0</span></div>
+    <div>Total Revenue: <span id="totalRevenue">0</span></div>
+    <div>Total Delivery: <span id="totalDelivery">0</span></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Order ID</th>
+        <th>Customer</th>
+        <th>Items</th>
+        <th>Subtotal</th>
+        <th>Delivery</th>
+        <th>Total</th>
+        <th>Payment</th>
+        <th>Status</th>
+        <th>Rider</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="ordersTable">
+      <tr><td colspan="10">No Active Orders</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+/* ===== SAFE LOCAL STORAGE ===== */
+function getOrders(){
+  try{
+    const order=localStorage.getItem("rahi_order");
+    return order ? [JSON.parse(order)] : [];
+  }catch(e){
+    return [];
+  }
+}
+
+function safeSetOrder(order){
+  if(!order) return;
+  order.lastUpdate = Date.now();
+  localStorage.setItem("rahi_order",JSON.stringify(order));
+}
+
+/* ===== ADMIN ACTIONS ===== */
+function updateStatus(index,newStatus){
+  const orders = getOrders();
+  const o = orders[index];
+  if(!o) return;
+
+  o.adminStatus=newStatus;
+
+  // Signals for other panels
+  if(newStatus==="at_restaurant") o.restaurantSignal="incoming";
+  if(newStatus==="on_way") o.riderSignal="go";
+  if(newStatus==="delivered") o.adminClosed=true;
+
+  safeSetOrder(o);
+  renderOrders();
+}
+
+function editItems(index){
+  const orders = getOrders();
+  const o = orders[index];
+  if(!o) return;
+
+  o.items.forEach(it=>{
+    const newQty = prompt(`Update ${it.name} qty:`, it.qty);
+    if(newQty!==null) it.qty = parseInt(newQty)||0;
+
+    if(!it.price){
+      if(it.name==="Biryani") it.price=550;
+      if(it.name==="Karahi") it.price=1200;
+      if(it.name==="Coke") it.price=150;
+    }
+  });
+
+  let subtotal = o.items.reduce((s,i)=>s+(i.price*i.qty),0);
+  let delivery = (subtotal>0 && subtotal<5000)?200:0;
+  o.subtotal=subtotal;
+  o.delivery=delivery;
+  o.total=subtotal+delivery;
+
+  safeSetOrder(o);
+  renderOrders();
+  alert("Order Updated Successfully!");
+}
+
+function assignRider(index){
+  const orders = getOrders();
+  const o = orders[index];
+  if(!o) return;
+
+  const rName = prompt("Enter Rider Name:", o.rider ? o.rider.name : "Ali Khan");
+  const rVehicle = prompt("Enter Vehicle:", o.rider ? o.rider.vehicle : "Bike 125cc");
+
+  o.rider={name:rName,vehicle:rVehicle};
+  o.adminAssignedRider=true;
+
+  safeSetOrder(o);
+  renderOrders();
+}
+
+function deleteOrder(index){
+  if(confirm("Delete this order?")){
+    localStorage.removeItem("rahi_order");
+    renderOrders();
+  }
+}
+
+/* ===== RENDER ORDERS ===== */
+function renderOrders(){
+  const orders = getOrders();
+  const tbody = document.getElementById("ordersTable");
+  tbody.innerHTML="";
+  let totalRev=0,totalDel=0;
+
+  if(orders.length===0){
+    tbody.innerHTML="<tr><td colspan='10'>No Active Orders</td></tr>";
+    totalOrders.innerText=0;
+    totalRevenue.innerText=0;
+    totalDelivery.innerText=0;
+    return;
+  }
+
+  orders.forEach((o,i)=>{
+    const itemsText = o.items.map(it=>`${it.name} x${it.qty}`).join(", ");
+    const tr=document.createElement("tr");
+
+    let options="";
+    ["new","accepted","at_restaurant","on_way","delivered"].forEach(st=>{
+      const sel=(o.adminStatus===st)?"selected":"";
+      options+=`<option value="${st}" ${sel}>${st.toUpperCase()}</option>`;
+    });
+
+    tr.innerHTML=`
+      <td>${o.id}</td>
+      <td>${o.customer.name}<br><small>${o.customer.phone}</small></td>
+      <td>${itemsText}</td>
+      <td>${o.subtotal}</td>
+      <td>${o.delivery}</td>
+      <td><strong>${o.total}</strong></td>
+      <td>${o.payment}</td>
+      <td>
+        <select onchange="updateStatus(${i},this.value)">
+          ${options}
+        </select>
+      </td>
+      <td>${o.rider ? o.rider.name : '<i>Unassigned</i>'}</td>
+      <td>
+        <div class="actions-container">
+          <button class="assign" onclick="assignRider(${i})">Rider</button>
+          <button class="edit" onclick="editItems(${i})">Edit</button>
+          <button class="delete" onclick="deleteOrder(${i})">X</button>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(tr);
+    totalRev+=o.total;
+    totalDel+=o.delivery;
+  });
+
+  totalOrders.innerText=orders.length;
+  totalRevenue.innerText=totalRev;
+  totalDelivery.innerText=totalDel;
+}
+
+/* ===== INTERVAL SYNC ===== */
+let renderInterval=null;
+function startRender(){
+  if(renderInterval) return;
+  renderInterval=setInterval(renderOrders,2000);
+}
+
+/* ===== INIT ===== */
+window.onload=()=>{
+  renderOrders();
+  startRender();
+};
+</script>
+
+</body>
+</html>
